@@ -15,6 +15,11 @@
  * the Client Extension may use any or none, and never depends on the version
  * the portal runs.
  *
+ * The container is part of the page, not an isolated frame, so the page's
+ * styles reach what is drawn in it: Clay and the theme, and the page's text
+ * direction and color scheme through inheritance. A visualization mode that
+ * must not collide with them scopes its own styles to its container.
+ *
  * A visualization mode lives as long as the data set shows that page: the
  * data set creates an instance when the mode becomes visible and calls
  * `update()` on it right away, calls `update()` again whenever what it was
@@ -34,7 +39,8 @@ export type FDSVisualizationModeItem = Record<string, unknown>;
  * only when the data set lets its items be selected.
  *
  * An item is identified by the value at `itemsKey`, which is what
- * `selectedValues` holds, and `toggleItem()` takes any item with one, even a
+ * `selectedValues` holds, `isSelected()` tells whether an item is among them,
+ * and `toggleItem()` takes any item with one, even a
  * page the visualization mode loaded by itself that is not in `items`.
  * `toggleItem()` selects an item that is not selected and clears one that is;
  * with `type` set to `single`, selecting one clears the rest. The data set
@@ -43,6 +49,7 @@ export type FDSVisualizationModeItem = Record<string, unknown>;
  * done.
  */
 export interface FDSVisualizationModeSelection {
+	isSelected: (item: FDSVisualizationModeItem) => boolean;
 	readonly itemsKey: string;
 	readonly selectedValues: ReadonlyArray<unknown>;
 	toggleItem: (item: FDSVisualizationModeItem) => void;
@@ -129,12 +136,37 @@ export interface FDSVisualizationModeArgs {
 	canUpdateItem: (item: FDSVisualizationModeItem) => boolean;
 
 	/**
+	 * Settings of the visualization mode that the view that shows it defines,
+	 * such as the columns of a board or the granularity of a timeline. It is
+	 * absent when the view defines none, and the visualization mode decides
+	 * what it understands, so read it defensively.
+	 */
+	readonly config?: Readonly<Record<string, unknown>>;
+
+	/**
 	 * What the user can do with the item besides changing it, as the actions
 	 * menu of the table and the cards lists it.
 	 */
 	getItemActions: (
 		item: FDSVisualizationModeItem
 	) => ReadonlyArray<FDSVisualizationModeItemAction>;
+
+	/**
+	 * The value that identifies the item in the data set, the one `selection`
+	 * uses, whether or not the data set lets its items be selected. Use it to
+	 * tell items apart, such as to skip the ones of a page from `loadPage()`
+	 * that the visualization mode already has.
+	 */
+	getItemKey: (item: FDSVisualizationModeItem) => unknown;
+
+	/**
+	 * The value of the part `part` of the item, read through the data set's
+	 * `schema` the way its own views read a field: a nested field is followed
+	 * and a localized one gives the value for the language of the user. It is
+	 * `undefined` when the schema does not map the part or the item has no
+	 * value for it. Prefer it to reading `item[schema[part]]` yourself.
+	 */
+	getItemValue: (item: FDSVisualizationModeItem, part: string) => unknown;
 
 	/**
 	 * The page the data set is showing, already searched, filtered and sorted.
@@ -164,6 +196,12 @@ export interface FDSVisualizationModeArgs {
 		page: number,
 		options?: FDSVisualizationModeLoadPageOptions
 	) => Promise<FDSVisualizationModePage>;
+
+	/**
+	 * The language of the user as a BCP 47 tag, such as `en-US`, for dates,
+	 * numbers and the texts of the visualization mode itself.
+	 */
+	readonly locale: string;
 
 	readonly schema?: FDSVisualizationModeSchema;
 	readonly selection?: FDSVisualizationModeSelection;
